@@ -1,38 +1,40 @@
-# To run and test the code you need to update 4 places:
-# 1. Change MY_EMAIL/MY_PASSWORD to your own details.
-# 2. Go to your email provider and make it allow less secure apps.
-# 3. Update the SMTP ADDRESS to match your email provider.
-# 4. Update birthdays.csv to contain today's month and day.
-# See the solution video in the 100 Days of Python Course for explainations.
-
-
-from datetime import datetime
-import pandas
-import random
-import smtplib
 import os
+import requests
 
-# import os and use it to get the Github repository secrets
-MY_EMAIL = os.environ.get("MY_EMAIL")
-MY_PASSWORD = os.environ.get("MY_PASSWORD")
+OWM_ENDPOINT = "https://api.openweathermap.org/data/2.5/forecast"
+MY_LAT = 8.582676
+MY_LON = 123.339237
 
-today = datetime.now()
-today_tuple = (today.month, today.day)
+OWM_API_KEY = os.environ.get("OWM_API_KEY")
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
+CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID")
 
-data = pandas.read_csv("birthdays.csv")
-birthdays_dict = {(data_row["month"], data_row["day"])                  : data_row for (index, data_row) in data.iterrows()}
-if today_tuple in birthdays_dict:
-    birthday_person = birthdays_dict[today_tuple]
-    file_path = f"letter_templates/letter_{random.randint(1, 3)}.txt"
-    with open(file_path) as letter_file:
-        contents = letter_file.read()
-        contents = contents.replace("[NAME]", birthday_person["name"])
 
-    with smtplib.SMTP("YOUR EMAIL PROVIDER SMTP SERVER ADDRESS") as connection:
-        connection.starttls()
-        connection.login(MY_EMAIL, MY_PASSWORD)
-        connection.sendmail(
-            from_addr=MY_EMAIL,
-            to_addrs=birthday_person["email"],
-            msg=f"Subject:Happy Birthday!\n\n{contents}"
-        )
+def send_telegram(message):
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    payload = {"chat_id": CHAT_ID, "text": message}
+    telegram_response = requests.post(url, json=payload, timeout=10)
+    telegram_response.raise_for_status()
+
+
+weather_parameters = {
+    "lat": MY_LAT,
+    "lon": MY_LON,
+    "appid": OWM_API_KEY,
+    "cnt": 4,  # 4 forecasts x 3 hours = next 12 hours
+}
+
+weather_response = requests.get(OWM_ENDPOINT, params=weather_parameters, timeout=10)
+weather_response.raise_for_status()
+weather_data = weather_response.json()
+
+will_rain = False
+for hour_data in weather_data["list"]:
+    condition_code = hour_data["weather"][0]["id"]
+    if condition_code < 700:  # codes below 700 are rain, drizzle, thunderstorm, or snow
+        will_rain = True
+
+if will_rain:
+    send_telegram("Bring an umbrella! Rain is expected in the next 12 hours.")
+else:
+    print("No rain expected.")
